@@ -1,0 +1,1327 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SVG Scene &amp; Icon Map Editor</title>
+  <!-- Bootstrap 5 CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <!-- Bootstrap Icons for toolbar UI -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <style>
+    :root {
+      --canvas-bg: #0f172a;
+      --panel-bg: #ffffff;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background-color: #f1f5f9;
+    }
+    .editor-shell {
+      height: calc(100vh - 56px);
+      display: flex;
+      overflow: hidden;
+    }
+    .sidebar-panel {
+      width: 310px;
+      min-width: 280px;
+      max-width: 360px;
+      background: var(--panel-bg);
+      border-right: 1px solid #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .canvas-stage {
+      flex: 1 1 auto;
+      position: relative;
+      background: var(--canvas-bg);
+      overflow: hidden;
+    }
+    #scene {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      user-select: none;
+      background: radial-gradient(circle at 50% 50%, #1e293b 0%, #0f172a 100%);
+    }
+    .template-card {
+      cursor: grab;
+      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .template-card:hover {
+      border-color: #0d6efd;
+      box-shadow: 0 4px 12px rgba(13, 110, 253, 0.12);
+      transform: translateY(-1px);
+    }
+    .template-card:active {
+      cursor: grabbing;
+    }
+    .template-preview {
+      width: 46px;
+      height: 46px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 0.375rem;
+    }
+    .canvas-stage.drop-active #scene {
+      outline: 3px dashed #38bdf8;
+      outline-offset: -8px;
+    }
+    .hud-pill {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      z-index: 10;
+      background: rgba(15, 23, 42, 0.82);
+      color: #e2e8f0;
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      font-size: 0.78rem;
+    }
+    .icon-group {
+      cursor: grab;
+    }
+    .icon-group.dragging {
+      cursor: grabbing;
+    }
+    .selection-rect {
+      pointer-events: none;
+      fill: rgba(56, 189, 248, 0.12);
+      stroke: #38bdf8;
+      stroke-width: 2;
+      stroke-dasharray: 6 4;
+      vector-effect: non-scaling-stroke;
+    }
+    .origin-dot {
+      pointer-events: none;
+      fill: #38bdf8;
+      stroke: #0f172a;
+      stroke-width: 1.5;
+    }
+    .icon-label-bg {
+      pointer-events: none;
+      fill: rgba(15, 23, 42, 0.88);
+      stroke: rgba(248, 250, 252, 0.55);
+      stroke-width: 1;
+      vector-effect: non-scaling-stroke;
+    }
+    .icon-label-text {
+      pointer-events: none;
+      fill: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-weight: 700;
+      font-size: 12px;
+      text-anchor: middle;
+      dominant-baseline: central;
+      vector-effect: non-scaling-stroke;
+    }
+    @media (max-width: 991.98px) {
+      html, body {
+        overflow: auto;
+      }
+      .editor-shell {
+        flex-direction: column;
+        height: auto;
+        min-height: calc(100vh - 56px);
+      }
+      .sidebar-panel {
+        width: 100%;
+        max-width: none;
+        max-height: 48vh;
+        border-right: none;
+        border-bottom: 1px solid #cbd5e1;
+      }
+      .canvas-stage {
+        height: 62vh;
+        min-height: 420px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Bootstrap 5 Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark px-3" style="height:56px;">
+    <a class="navbar-brand d-flex align-items-center gap-2 fw-semibold fs-6" href="#">
+      <i class="bi bi-bounding-box-circles text-info"></i>
+      <span>SVG Scene &amp; Icon Map Editor</span>
+    </a>
+    <div class="ms-auto d-flex align-items-center gap-2 flex-wrap">
+      <button id="btnZoomOut" class="btn btn-sm btn-outline-light" title="Zoom Out">
+        <i class="bi bi-zoom-out"></i>
+      </button>
+      <span id="zoomBadge" class="badge text-bg-secondary">100%</span>
+      <button id="btnZoomIn" class="btn btn-sm btn-outline-light" title="Zoom In">
+        <i class="bi bi-zoom-in"></i>
+      </button>
+      <button id="btnResetView" class="btn btn-sm btn-outline-info">
+        <i class="bi bi-arrows-angle-contract me-1"></i>Reset View
+      </button>
+      <div class="form-check form-switch form-check-inline text-light ms-1 mb-0" title="Snap rotation angles to 45° increments">
+        <input class="form-check-input" type="checkbox" id="switchSnap45" checked />
+        <label class="form-check-label small" for="switchSnap45">Snap 45°</label>
+      </div>
+      <div class="vr bg-secondary d-none d-sm-block"></div>
+      <button id="btnExportJson" class="btn btn-sm btn-outline-success">
+        <i class="bi bi-download me-1"></i>Export JSON
+      </button>
+      <label class="btn btn-sm btn-outline-warning mb-0" for="importJsonInput">
+        <i class="bi bi-upload me-1"></i>Import JSON
+      </label>
+      <input id="importJsonInput" type="file" accept="application/json,.json" class="d-none" />
+    </div>
+  </nav>
+
+  <!-- Main Editor Shell -->
+  <div class="editor-shell">
+    <!-- Left Sidebar: Template Palette + Inspector -->
+    <aside class="sidebar-panel p-3">
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <h6 class="text-uppercase text-muted fw-bold small mb-0">Template Icons</h6>
+        <span class="badge bg-light text-dark border">Drag onto map</span>
+      </div>
+      <p class="small text-muted mb-2">
+        Drag any SVG template onto the map. Once placed, drag to reposition or click to inspect &amp; resize.
+      </p>
+
+      <!-- Template Cards Container (populated via JS from TEMPLATE_DEFS) -->
+      <div id="templatePalette" class="row g-2 mb-3"></div>
+
+      <hr class="my-2" />
+
+      <!-- Map Dimensions in Feet -->
+      <div class="mb-3">
+        <div class="d-flex align-items-center justify-content-between mb-1">
+          <span class="small fw-semibold">Map Dimensions (Feet)</span>
+          <span id="mapPxSummary" class="text-muted" style="font-size:0.72rem;">1200×800 px</span>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label for="inputMapWidthFt" class="form-label small mb-1">Width (ft)</label>
+            <input id="inputMapWidthFt" type="number" class="form-control form-control-sm" min="4" max="2000" step="1" value="600" />
+          </div>
+          <div class="col-6">
+            <label for="inputMapHeightFt" class="form-label small mb-1">Height (ft)</label>
+            <input id="inputMapHeightFt" type="number" class="form-control form-control-sm" min="4" max="2000" step="1" value="400" />
+          </div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <label for="inputGridStepFt" class="form-label small mb-1">Grid Step (ft)</label>
+            <input id="inputGridStepFt" type="number" class="form-control form-control-sm" min="1" max="200" step="1" value="4" />
+          </div>
+          <div class="col-6">
+            <label for="inputPxPerFt" class="form-label small mb-1">Scale (px/ft)</label>
+            <input id="inputPxPerFt" type="number" class="form-control form-control-sm" min="2" max="60" step="1" value="10" />
+          </div>
+        </div>
+        <input id="rangePxPerFt" type="range" class="form-range" min="2" max="60" step="1" value="10" aria-label="Scale px per ft" />
+        <div class="row g-2 align-items-center mt-1">
+          <div class="col-7">
+            <label for="rangeOverlayOpacity" class="form-label small mb-0">Overlay Opacity</label>
+            <input id="rangeOverlayOpacity" type="range" class="form-range" min="0" max="1" step="0.05" value="1" aria-label="Map overlay opacity" />
+          </div>
+          <div class="col-5 text-end">
+            <label class="btn btn-sm btn-outline-secondary mb-0 w-100" for="uploadMapImageInput" title="Replace map overlay image">
+              <i class="bi bi-image me-1"></i>Image
+            </label>
+            <input id="uploadMapImageInput" type="file" accept="image/*" class="d-none" />
+          </div>
+        </div>
+      </div>
+
+      <hr class="my-2" />
+
+      <!-- Inspector Header -->
+      <div class="d-flex align-items-center justify-content-between mb-2">
+        <h6 id="inspectorTitle" class="text-uppercase text-muted fw-bold small mb-0">New Icon Defaults</h6>
+        <span id="selectionBadge" class="badge text-bg-secondary">None selected</span>
+      </div>
+
+      <!-- Inspector Unit Toggle (ft / in) -->
+      <div class="d-flex align-items-center justify-content-between mb-1">
+        <span class="small fw-semibold">Icon Unit</span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Icon unit selector">
+          <input type="radio" class="btn-check" name="iconUnit" id="unitFt" value="ft" checked />
+          <label class="btn btn-outline-secondary" for="unitFt">ft</label>
+          <input type="radio" class="btn-check" name="iconUnit" id="unitIn" value="in" />
+          <label class="btn btn-outline-secondary" for="unitIn">in</label>
+        </div>
+      </div>
+
+      <div class="row g-2 mb-2">
+        <div class="col-6">
+          <label id="labelX" for="inputX" class="form-label small mb-1">X (ft)</label>
+          <input id="inputX" type="number" class="form-control form-control-sm" min="-5000" max="5000" step="0.5" value="20" />
+        </div>
+        <div class="col-6">
+          <label id="labelY" for="inputY" class="form-label small mb-1">Y (ft)</label>
+          <input id="inputY" type="number" class="form-control form-control-sm" min="-5000" max="5000" step="0.5" value="28" />
+        </div>
+      </div>
+
+      <div class="row g-2 mb-2">
+        <div class="col-6">
+          <label id="labelWidth" for="inputWidth" class="form-label small mb-1">Width (ft)</label>
+          <input id="inputWidth" type="number" class="form-control form-control-sm" min="0.5" max="1000" step="0.5" value="4" />
+        </div>
+        <div class="col-6">
+          <label id="labelHeight" for="inputHeight" class="form-label small mb-1">Height (ft)</label>
+          <input id="inputHeight" type="number" class="form-control form-control-sm" min="0.5" max="1000" step="0.5" value="8" />
+        </div>
+      </div>
+
+      <div class="mb-2">
+        <label for="selectAspect" class="form-label small mb-1">Aspect Ratio Mode</label>
+        <select id="selectAspect" class="form-select form-select-sm">
+          <option value="none">none (stretch to exact rect)</option>
+          <option value="xMidYMid meet">xMidYMid meet (fit inside rect)</option>
+        </select>
+      </div>
+
+      <!-- Title / Label Controls -->
+      <div class="mb-2">
+        <label for="inputTitle" class="form-label small mb-1">Title / Label</label>
+        <input id="inputTitle" type="text" class="form-control form-control-sm" placeholder="e.g. Bay 4x8, Rack A" maxlength="48" />
+      </div>
+
+      <!-- Manual Angle (deg) Attribute Control (just like Title) -->
+      <div class="mb-2">
+        <div class="d-flex align-items-center justify-content-between mb-1">
+          <label for="inputAngle" class="form-label small mb-0">Angle (deg)</label>
+          <span class="text-muted" style="font-size:0.7rem;">0°–360°</span>
+        </div>
+        <div class="input-group input-group-sm">
+          <input id="inputAngle" type="number" class="form-control" min="-360" max="720" step="1" value="0" aria-label="Icon angle in degrees" />
+          <button id="btnRotateMinus45" type="button" class="btn btn-outline-secondary" title="Rotate -45°">-45°</button>
+          <button id="btnRotatePlus45" type="button" class="btn btn-outline-secondary" title="Rotate +45°">+45°</button>
+          <button id="btnSnapSelected45" type="button" class="btn btn-outline-info" title="Snap angle to nearest 45°">Snap</button>
+        </div>
+      </div>
+
+      <div class="row g-2 mb-2">
+        <div class="col-7">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="switchShowLabels" checked />
+            <label class="form-check-label small" for="switchShowLabels">Show Labels</label>
+          </div>
+        </div>
+        <div class="col-5">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="switchLabelPill" checked />
+            <label class="form-check-label small" for="switchLabelPill">Pill BG</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-check form-switch mb-3">
+        <input class="form-check-input" type="checkbox" id="switchCenterOrigin" checked />
+        <label class="form-check-label small" for="switchCenterOrigin">
+          Center Origin (anchor at x, y)
+        </label>
+      </div>
+
+      <div class="d-grid gap-2">
+        <button id="btnRotateSelected" class="btn btn-sm btn-outline-primary" disabled>
+          <i class="bi bi-arrow-clockwise me-1"></i>Rotate 90° (Swap W / H)
+        </button>
+        <button id="btnDeleteSelected" class="btn btn-sm btn-outline-danger" disabled>
+          <i class="bi bi-trash me-1"></i>Delete Selected Icon
+        </button>
+        <button id="btnClearSelection" class="btn btn-sm btn-outline-secondary" disabled>
+          <i class="bi bi-x-circle me-1"></i>Deselect (Use Defaults)
+        </button>
+      </div>
+
+      <!-- Toast / Status Alert Box (replaces alert()) -->
+      <div id="statusAlert" class="alert alert-info py-2 px-3 small mt-3 mb-0 d-none" role="alert"></div>
+    </aside>
+
+    <!-- Right Stage: Pan/Zoom SVG Canvas -->
+    <main id="canvasStage" class="canvas-stage">
+      <svg id="scene" viewBox="0 0 1200 800" role="img" aria-label="Interactive SVG map canvas">
+        <defs>
+          <!-- Subtle grid pattern for the background map -->
+          <pattern id="gridPattern" width="60" height="60" patternUnits="userSpaceOnUse">
+            <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#cbd5e1" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0.45" />
+          </pattern>
+
+          <!-- Exact rectangular template symbols -->
+          <symbol id="tpl-4x8" viewBox="0 0 4 8">
+            <rect x="0.15" y="0.15" width="3.7" height="7.7" rx="0.35" fill="#0284c7" stroke="#e0f2fe" stroke-width="0.22" vector-effect="non-scaling-stroke" />
+            <line x1="0.8" y1="2.2" x2="3.2" y2="2.2" stroke="#bae6fd" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="0.8" y1="4.0" x2="3.2" y2="4.0" stroke="#bae6fd" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="0.8" y1="5.8" x2="3.2" y2="5.8" stroke="#bae6fd" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+          </symbol>
+
+          <symbol id="tpl-4x10" viewBox="0 0 4 10">
+            <rect x="0.15" y="0.15" width="3.7" height="9.7" rx="0.35" fill="#0d9488" stroke="#ccfbf1" stroke-width="0.22" vector-effect="non-scaling-stroke" />
+            <line x1="0.8" y1="2.5" x2="3.2" y2="2.5" stroke="#99f6e4" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="0.8" y1="5.0" x2="3.2" y2="5.0" stroke="#99f6e4" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="0.8" y1="7.5" x2="3.2" y2="7.5" stroke="#99f6e4" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+          </symbol>
+
+          <symbol id="tpl-2x48" viewBox="0 0 2 48">
+            <rect x="0.12" y="0.12" width="1.76" height="47.76" rx="0.25" fill="#d97706" stroke="#fef3c7" stroke-width="0.18" vector-effect="non-scaling-stroke" />
+            <line x1="0.5" y1="12" x2="1.5" y2="12" stroke="#fde68a" stroke-width="0.14" vector-effect="non-scaling-stroke" />
+            <line x1="0.5" y1="24" x2="1.5" y2="24" stroke="#fde68a" stroke-width="0.14" vector-effect="non-scaling-stroke" />
+            <line x1="0.5" y1="36" x2="1.5" y2="36" stroke="#fde68a" stroke-width="0.14" vector-effect="non-scaling-stroke" />
+          </symbol>
+
+          <symbol id="tpl-8x4" viewBox="0 0 8 4">
+            <rect x="0.15" y="0.15" width="7.7" height="3.7" rx="0.35" fill="#2563eb" stroke="#dbeafe" stroke-width="0.22" vector-effect="non-scaling-stroke" />
+            <line x1="2.2" y1="0.8" x2="2.2" y2="3.2" stroke="#bfdbfe" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="4.0" y1="0.8" x2="4.0" y2="3.2" stroke="#bfdbfe" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="5.8" y1="0.8" x2="5.8" y2="3.2" stroke="#bfdbfe" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+          </symbol>
+
+          <symbol id="tpl-10x4" viewBox="0 0 10 4">
+            <rect x="0.15" y="0.15" width="9.7" height="3.7" rx="0.35" fill="#7c3aed" stroke="#ede9fe" stroke-width="0.22" vector-effect="non-scaling-stroke" />
+            <line x1="2.5" y1="0.8" x2="2.5" y2="3.2" stroke="#ddd6fe" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="5.0" y1="0.8" x2="5.0" y2="3.2" stroke="#ddd6fe" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+            <line x1="7.5" y1="0.8" x2="7.5" y2="3.2" stroke="#ddd6fe" stroke-width="0.16" vector-effect="non-scaling-stroke" />
+          </symbol>
+
+          <symbol id="tpl-48x2" viewBox="0 0 48 2">
+            <rect x="0.12" y="0.12" width="47.76" height="1.76" rx="0.25" fill="#e11d48" stroke="#ffe4e6" stroke-width="0.18" vector-effect="non-scaling-stroke" />
+            <line x1="12" y1="0.5" x2="12" y2="1.5" stroke="#fecdd3" stroke-width="0.14" vector-effect="non-scaling-stroke" />
+            <line x1="24" y1="0.5" x2="24" y2="1.5" stroke="#fecdd3" stroke-width="0.14" vector-effect="non-scaling-stroke" />
+            <line x1="36" y1="0.5" x2="36" y2="1.5" stroke="#fecdd3" stroke-width="0.14" vector-effect="non-scaling-stroke" />
+          </symbol>
+        </defs>
+
+        <!-- Viewport group: background + icons transform together -->
+        <g id="viewport" transform="translate(0 0) scale(1)">
+          <!-- Background SVG Layer (sized dynamically in px from mapConfig * pxPerFt) -->
+          <g id="bg-layer">
+            <rect id="bgRect" x="0" y="0" width="1200" height="800" fill="#1e293b" rx="8" />
+            <image id="bgOverlayImage" href="map.jpg" x="0" y="0" width="1200" height="800" preserveAspectRatio="none" opacity="1" />
+          </g>
+
+          <!-- Placed SVG Icons Layer -->
+          <g id="icons-layer"></g>
+
+          <!-- Selection Overlay Layer -->
+          <g id="selection-layer" style="display:none;">
+            <g id="selectionTransformGroup">
+              <rect id="selectionRect" class="selection-rect" />
+              <line id="rotationStem" x1="0" y1="0" x2="0" y2="-28" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke" />
+              <circle id="rotationHandle" cx="0" cy="-28" r="6.5" fill="#0ea5e9" stroke="#f8fafc" stroke-width="2" style="cursor:grab;" />
+            </g>
+            <circle id="selectionOrigin" class="origin-dot" r="4.5" />
+          </g>
+
+          <!-- Unrotated Icon Labels Layer (stays upright while icons rotate and above selection) -->
+          <g id="labels-layer"></g>
+        </g>
+      </svg>
+
+      <!-- Bottom-left HUD -->
+      <div class="hud-pill rounded-pill px-3 py-1">
+        <span id="coordsReadout">World: 0, 0</span>
+        <span class="mx-2 text-secondary">|</span>
+        <span>Drag empty map to pan · Wheel to zoom · Delete/Backspace to remove</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- Bootstrap 5 JS Bundle -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+
+      // Canonical map dimensions in FEET + px/ft viewBox scale
+      const mapConfig = {
+        widthFt: 600,
+        heightFt: 400,
+        gridStepFt: 4,
+        pxPerFt: 10,
+      };
+
+      // True-to-scale rectangular template catalog (canonical dimensions in FEET; inches = ft * 12)
+      const TEMPLATE_DEFS = [
+        { id: 'tpl-4x8', label: '4×8 ft', ratioLabel: '48×96 in', widthFt: 4, heightFt: 8, aspect: 'none' },
+        { id: 'tpl-4x10', label: '4×10 ft', ratioLabel: '48×120 in', widthFt: 4, heightFt: 10, aspect: 'none' },
+        { id: 'tpl-2x48', label: '2×48 ft', ratioLabel: '24×576 in', widthFt: 2, heightFt: 48, aspect: 'none' },
+        { id: 'tpl-8x4', label: '8×4 ft', ratioLabel: '96×48 in', widthFt: 8, heightFt: 4, aspect: 'none' },
+        { id: 'tpl-10x4', label: '10×4 ft', ratioLabel: '120×48 in', widthFt: 10, heightFt: 4, aspect: 'none' },
+        { id: 'tpl-48x2', label: '48×2 ft', ratioLabel: '576×24 in', widthFt: 48, heightFt: 2, aspect: 'none' },
+      ];
+
+      // DOM references
+      const scene = document.getElementById('scene');
+      const viewport = document.getElementById('viewport');
+      const iconsLayer = document.getElementById('icons-layer');
+      const labelsLayer = document.getElementById('labels-layer');
+      const selectionLayer = document.getElementById('selection-layer');
+      const selectionRect = document.getElementById('selectionRect');
+      const selectionOrigin = document.getElementById('selectionOrigin');
+      const canvasStage = document.getElementById('canvasStage');
+      const templatePalette = document.getElementById('templatePalette');
+      const bgRect = document.getElementById('bgRect');
+      const bgOverlayImage = document.getElementById('bgOverlayImage');
+      const bgGridRect = document.getElementById('bgGridRect');
+      const gridPattern = document.getElementById('gridPattern');
+      const mapPxSummary = document.getElementById('mapPxSummary');
+
+      // Map & Inspector Controls
+      const zoomBadge = document.getElementById('zoomBadge');
+      const coordsReadout = document.getElementById('coordsReadout');
+      const inspectorTitle = document.getElementById('inspectorTitle');
+      const selectionBadge = document.getElementById('selectionBadge');
+      const inputMapWidthFt = document.getElementById('inputMapWidthFt');
+      const inputMapHeightFt = document.getElementById('inputMapHeightFt');
+      const inputGridStepFt = document.getElementById('inputGridStepFt');
+      const inputPxPerFt = document.getElementById('inputPxPerFt');
+      const rangePxPerFt = document.getElementById('rangePxPerFt');
+      const rangeOverlayOpacity = document.getElementById('rangeOverlayOpacity');
+      const uploadMapImageInput = document.getElementById('uploadMapImageInput');
+      const unitFtRadio = document.getElementById('unitFt');
+      const unitInRadio = document.getElementById('unitIn');
+      const labelX = document.getElementById('labelX');
+      const labelY = document.getElementById('labelY');
+      const labelWidth = document.getElementById('labelWidth');
+      const labelHeight = document.getElementById('labelHeight');
+      const inputX = document.getElementById('inputX');
+      const inputY = document.getElementById('inputY');
+      const inputWidth = document.getElementById('inputWidth');
+      const inputHeight = document.getElementById('inputHeight');
+      const selectAspect = document.getElementById('selectAspect');
+      const inputTitle = document.getElementById('inputTitle');
+      const inputAngle = document.getElementById('inputAngle');
+      const switchSnap45 = document.getElementById('switchSnap45');
+      const btnRotateMinus45 = document.getElementById('btnRotateMinus45');
+      const btnRotatePlus45 = document.getElementById('btnRotatePlus45');
+      const btnSnapSelected45 = document.getElementById('btnSnapSelected45');
+      const switchShowLabels = document.getElementById('switchShowLabels');
+      const switchLabelPill = document.getElementById('switchLabelPill');
+      const switchCenterOrigin = document.getElementById('switchCenterOrigin');
+      const selectionTransformGroup = document.getElementById('selectionTransformGroup');
+      const rotationStem = document.getElementById('rotationStem');
+      const rotationHandle = document.getElementById('rotationHandle');
+      const btnRotateSelected = document.getElementById('btnRotateSelected');
+      const btnDeleteSelected = document.getElementById('btnDeleteSelected');
+      const btnClearSelection = document.getElementById('btnClearSelection');
+      const btnZoomIn = document.getElementById('btnZoomIn');
+      const btnZoomOut = document.getElementById('btnZoomOut');
+      const btnResetView = document.getElementById('btnResetView');
+      const btnExportJson = document.getElementById('btnExportJson');
+      const importJsonInput = document.getElementById('importJsonInput');
+      const statusAlert = document.getElementById('statusAlert');
+
+      // Editor state (all icon coordinates/sizes stored canonically in FEET; angle in 0..360 deg)
+      let viewState = { x: 0, y: 0, scale: 1 };
+      let icons = []; // { id, symbolId, title, angleDeg, xFt, yFt, widthFt, heightFt, preserveAspectRatio, centerOrigin, el, labelEl }
+      let selectedId = null;
+      let nextIconSeq = 1;
+
+      // Angle normalization & 45° snap helpers
+      function normalizeAngleDeg(deg) {
+        const num = Number(deg);
+        if (!Number.isFinite(num)) return 0;
+        const mod = ((num % 360) + 360) % 360;
+        return Number((mod === 360 ? 0 : mod).toFixed(2));
+      }
+      function snapAngle45(deg) {
+        return normalizeAngleDeg(Math.round(Number(deg) / 45) * 45);
+      }
+      function applyAnglePolicy(deg, forceSnap = false) {
+        const shouldSnap = forceSnap || Boolean(switchSnap45 && switchSnap45.checked);
+        return shouldSnap ? snapAngle45(deg) : normalizeAngleDeg(deg);
+      }
+      function isInchesUnit() {
+        return Boolean(unitInRadio && unitInRadio.checked);
+      }
+      function ftToDisplay(ft) {
+        const val = isInchesUnit() ? ft * 12 : ft;
+        return Number(val.toFixed(2));
+      }
+      function displayToFt(val) {
+        const num = Number(val);
+        if (!Number.isFinite(num)) return 0;
+        return isInchesUnit() ? num / 12 : num;
+      }
+      function ftToPx(ft) {
+        return ft * mapConfig.pxPerFt;
+      }
+      function pxToFt(px) {
+        return px / mapConfig.pxPerFt;
+      }
+
+      // Pointer interaction state
+      let interaction = null; // null | { type: 'pan', startX, startY } | { type: 'drag', id, offsetFtX, offsetFtY } | { type: 'rotate', id }
+      let activeDragTemplate = null;
+
+      // Helper: show non-blocking alert message
+      function showStatus(msg, variant = 'info') {
+        statusAlert.className = `alert alert-${variant} py-2 px-3 small mt-3 mb-0`;
+        statusAlert.textContent = msg;
+      }
+
+      // Sync SVG viewBox, background rect, overlay image, and grid pattern to mapConfig (feet * pxPerFt)
+      function applyMapConfig() {
+        const totalW = ftToPx(mapConfig.widthFt);
+        const totalH = ftToPx(mapConfig.heightFt);
+        const gridPx = Math.max(4, ftToPx(mapConfig.gridStepFt));
+
+        scene.setAttribute('viewBox', `0 0 ${totalW} ${totalH}`);
+        bgRect.setAttribute('width', totalW);
+        bgRect.setAttribute('height', totalH);
+        if (bgOverlayImage) {
+          bgOverlayImage.setAttribute('width', totalW);
+          bgOverlayImage.setAttribute('height', totalH);
+        }
+        if (bgGridRect) {
+          bgGridRect.setAttribute('width', totalW);
+          bgGridRect.setAttribute('height', totalH);
+        }
+
+        gridPattern.setAttribute('width', gridPx);
+        gridPattern.setAttribute('height', gridPx);
+        const gridPath = gridPattern.querySelector('path');
+        if (gridPath) {
+          gridPath.setAttribute('d', `M ${gridPx} 0 L 0 0 0 ${gridPx}`);
+        }
+
+        mapPxSummary.textContent = `${Math.round(totalW)}×${Math.round(totalH)} px`;
+
+        icons.forEach(renderIconGeometry);
+        updateSelectionOverlay();
+      }
+
+      // Apply viewport pan/zoom transform
+      function applyViewportTransform() {
+        viewport.setAttribute(
+          'transform',
+          `translate(${viewState.x} ${viewState.y}) scale(${viewState.scale})`
+        );
+        zoomBadge.textContent = `${Math.round(viewState.scale * 100)}%`;
+        updateSelectionOverlay();
+      }
+
+      // Convert client pointer coordinates to SVG world coordinates (px) inside #viewport
+      function clientToWorldPx(clientX, clientY) {
+        const pt = scene.createSVGPoint();
+        pt.x = clientX;
+        pt.y = clientY;
+        const ctm = viewport.getScreenCTM();
+        if (!ctm) return { x: 0, y: 0 };
+        const transformed = pt.matrixTransform(ctm.inverse());
+        return { x: transformed.x, y: transformed.y };
+      }
+
+      // Convert client pointer coordinates to canonical FEET
+      function clientToWorldFt(clientX, clientY) {
+        const px = clientToWorldPx(clientX, clientY);
+        return { x: pxToFt(px.x), y: pxToFt(px.y) };
+      }
+
+      // Render palette cards from TEMPLATE_DEFS
+      function buildPalette() {
+        templatePalette.innerHTML = '';
+        TEMPLATE_DEFS.forEach((tpl) => {
+          const col = document.createElement('div');
+          col.className = 'col-6';
+
+          const card = document.createElement('div');
+          card.className = 'template-card rounded p-2 d-flex align-items-center gap-2';
+          card.draggable = true;
+          card.dataset.templateId = tpl.id;
+
+          const preview = document.createElement('div');
+          preview.className = 'template-preview';
+          const previewSvg = document.createElementNS(SVG_NS, 'svg');
+          previewSvg.setAttribute('viewBox', `0 0 ${tpl.widthFt} ${tpl.heightFt}`);
+          previewSvg.setAttribute('width', '38');
+          previewSvg.setAttribute('height', '38');
+          previewSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+          const use = document.createElementNS(SVG_NS, 'use');
+          use.setAttribute('href', `#${tpl.id}`);
+          use.setAttribute('width', tpl.widthFt);
+          use.setAttribute('height', tpl.heightFt);
+          use.setAttribute('preserveAspectRatio', 'none');
+          previewSvg.appendChild(use);
+          preview.appendChild(previewSvg);
+
+          const labelWrap = document.createElement('div');
+          labelWrap.className = 'overflow-hidden';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'small fw-semibold text-truncate';
+          nameEl.textContent = tpl.label;
+          const sizeEl = document.createElement('div');
+          sizeEl.className = 'text-muted';
+          sizeEl.style.fontSize = '0.7rem';
+          sizeEl.textContent = tpl.ratioLabel;
+          labelWrap.appendChild(nameEl);
+          labelWrap.appendChild(sizeEl);
+
+          card.appendChild(preview);
+          card.appendChild(labelWrap);
+
+          card.addEventListener('dragstart', (e) => {
+            activeDragTemplate = tpl;
+            e.dataTransfer.setData('text/plain', JSON.stringify(tpl));
+            e.dataTransfer.effectAllowed = 'copy';
+          });
+
+          card.addEventListener('dragend', () => {
+            activeDragTemplate = null;
+            canvasStage.classList.remove('drop-active');
+          });
+
+          card.addEventListener('click', () => {
+            const rect = scene.getBoundingClientRect();
+            const centerFt = clientToWorldFt(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2
+            );
+            const jitter = (nextIconSeq % 5) * 2;
+            const customTitle = inputTitle.value.trim();
+            addIcon({
+              symbolId: tpl.id,
+              title: customTitle || `${tpl.label} #${nextIconSeq}`,
+              xFt: centerFt.x + jitter,
+              yFt: centerFt.y + jitter,
+              widthFt: tpl.widthFt,
+              heightFt: tpl.heightFt,
+              preserveAspectRatio: selectAspect.value,
+              centerOrigin: switchCenterOrigin.checked,
+              selectAfter: true,
+            });
+          });
+
+          col.appendChild(card);
+          templatePalette.appendChild(col);
+        });
+      }
+
+      // Apply visual attributes (converted from feet to px via pxPerFt) to an icon
+      function renderIconGeometry(icon) {
+        const use = icon.el.querySelector('use');
+        const titleEl = icon.el.querySelector('title');
+        const labelGroup = icon.labelEl;
+        const labelText = labelGroup ? labelGroup.querySelector('.icon-label-text') : null;
+        const labelBg = labelGroup ? labelGroup.querySelector('.icon-label-bg') : null;
+
+        const xPx = ftToPx(icon.xFt);
+        const yPx = ftToPx(icon.yFt);
+        const wPx = ftToPx(icon.widthFt);
+        const hPx = ftToPx(icon.heightFt);
+
+        const offsetX = icon.centerOrigin ? -wPx / 2 : 0;
+        const offsetY = icon.centerOrigin ? -hPx / 2 : 0;
+        const angle = normalizeAngleDeg(icon.angleDeg);
+        icon.angleDeg = angle;
+
+        icon.el.dataset.title = icon.title || '';
+        icon.el.dataset.angle = String(angle);
+        icon.el.setAttribute('transform', `translate(${xPx} ${yPx}) rotate(${angle})`);
+        if (titleEl) {
+          titleEl.textContent = `${icon.title || icon.id} (${icon.widthFt}×${icon.heightFt} ft, ${angle}°)`;
+        }
+
+        use.setAttribute('width', wPx);
+        use.setAttribute('height', hPx);
+        use.setAttribute('x', offsetX);
+        use.setAttribute('y', offsetY);
+        use.setAttribute('preserveAspectRatio', icon.preserveAspectRatio);
+
+        // Position the label in an unrotated layer centered on the icon's anchor/box
+        if (labelGroup && labelText && labelBg) {
+          const show = switchShowLabels.checked && Boolean(icon.title && icon.title.trim());
+          labelGroup.style.display = show ? '' : 'none';
+          if (show) {
+            const boxCenterX = xPx + (icon.centerOrigin ? 0 : wPx / 2);
+            const boxCenterY = yPx + (icon.centerOrigin ? 0 : hPx / 2);
+            labelGroup.setAttribute('transform', `translate(${boxCenterX} ${boxCenterY})`);
+
+            labelText.textContent = icon.title;
+            labelText.setAttribute('x', 0);
+            labelText.setAttribute('y', 0);
+
+            const approxW = Math.max(36, icon.title.length * 7.2 + 14);
+            const pillH = 20;
+            labelBg.setAttribute('x', -approxW / 2);
+            labelBg.setAttribute('y', -pillH / 2);
+            labelBg.setAttribute('width', approxW);
+            labelBg.setAttribute('height', pillH);
+            labelBg.setAttribute('rx', 5);
+            labelBg.style.display = switchLabelPill.checked ? '' : 'none';
+          }
+        }
+      }
+
+      // Create and insert a new icon into #icons-layer (accepts feet or legacy px/width/height on import)
+      function addIcon(opts) {
+        const id = opts.id || `icon-${nextIconSeq++}`;
+        const widthFt = opts.widthFt !== undefined ? Number(opts.widthFt) : (opts.width ? pxToFt(Number(opts.width)) : 4);
+        const heightFt = opts.heightFt !== undefined ? Number(opts.heightFt) : (opts.height ? pxToFt(Number(opts.height)) : 8);
+        const xFt = opts.xFt !== undefined ? Number(opts.xFt) : (opts.x !== undefined ? pxToFt(Number(opts.x)) : 20);
+        const yFt = opts.yFt !== undefined ? Number(opts.yFt) : (opts.y !== undefined ? pxToFt(Number(opts.y)) : 20);
+        const rawAngle = opts.angleDeg !== undefined ? opts.angleDeg : (opts.angle !== undefined ? opts.angle : 0);
+
+        const icon = {
+          id,
+          symbolId: opts.symbolId,
+          title: opts.title !== undefined ? String(opts.title) : id,
+          angleDeg: normalizeAngleDeg(rawAngle),
+          xFt: Number.isFinite(xFt) ? xFt : 20,
+          yFt: Number.isFinite(yFt) ? yFt : 20,
+          widthFt: Math.max(0.25, Number.isFinite(widthFt) ? widthFt : 4),
+          heightFt: Math.max(0.25, Number.isFinite(heightFt) ? heightFt : 8),
+          preserveAspectRatio: opts.preserveAspectRatio || 'none',
+          centerOrigin: opts.centerOrigin !== undefined ? Boolean(opts.centerOrigin) : true,
+          el: null,
+        };
+
+        const g = document.createElementNS(SVG_NS, 'g');
+        g.classList.add('icon-group');
+        g.dataset.iconId = id;
+        g.dataset.title = icon.title;
+
+        const titleEl = document.createElementNS(SVG_NS, 'title');
+        g.appendChild(titleEl);
+
+        const use = document.createElementNS(SVG_NS, 'use');
+        use.setAttribute('href', `#${icon.symbolId}`);
+        g.appendChild(use);
+
+        // Separate unrotated label group inside #labels-layer
+        const labelGroup = document.createElementNS(SVG_NS, 'g');
+        labelGroup.classList.add('icon-label-group');
+        const labelBg = document.createElementNS(SVG_NS, 'rect');
+        labelBg.classList.add('icon-label-bg');
+        const labelText = document.createElementNS(SVG_NS, 'text');
+        labelText.classList.add('icon-label-text');
+        labelGroup.appendChild(labelBg);
+        labelGroup.appendChild(labelText);
+        labelsLayer.appendChild(labelGroup);
+
+        g.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          selectIcon(icon.id);
+          const worldFt = clientToWorldFt(e.clientX, e.clientY);
+          interaction = {
+            type: 'drag',
+            id: icon.id,
+            offsetFtX: worldFt.x - icon.xFt,
+            offsetFtY: worldFt.y - icon.yFt,
+          };
+          g.classList.add('dragging');
+          g.setPointerCapture(e.pointerId);
+        });
+
+        icon.el = g;
+        icon.labelEl = labelGroup;
+        renderIconGeometry(icon);
+        iconsLayer.appendChild(g);
+        icons.push(icon);
+
+        if (opts.selectAfter) {
+          selectIcon(icon.id);
+        }
+        return icon;
+      }
+
+      function getSelectedIcon() {
+        return icons.find((item) => item.id === selectedId) || null;
+      }
+
+      function updateSelectionOverlay() {
+        const icon = getSelectedIcon();
+        if (!icon) {
+          selectionLayer.style.display = 'none';
+          return;
+        }
+        const xPx = ftToPx(icon.xFt);
+        const yPx = ftToPx(icon.yFt);
+        const wPx = ftToPx(icon.widthFt);
+        const hPx = ftToPx(icon.heightFt);
+
+        const x = icon.centerOrigin ? xPx - wPx / 2 : xPx;
+        const y = icon.centerOrigin ? yPx - hPx / 2 : yPx;
+        const angle = normalizeAngleDeg(icon.angleDeg);
+        const stemLen = Math.max(22, 28 / Math.max(0.4, viewState.scale));
+
+        selectionTransformGroup.setAttribute('transform', `translate(${xPx} ${yPx}) rotate(${angle})`);
+        selectionRect.setAttribute('x', x - xPx);
+        selectionRect.setAttribute('y', y - yPx);
+        selectionRect.setAttribute('width', wPx);
+        selectionRect.setAttribute('height', hPx);
+
+        const topCenterX = icon.centerOrigin ? 0 : wPx / 2;
+        const topCenterY = icon.centerOrigin ? -hPx / 2 : 0;
+        rotationStem.setAttribute('x1', topCenterX);
+        rotationStem.setAttribute('y1', topCenterY);
+        rotationStem.setAttribute('x2', topCenterX);
+        rotationStem.setAttribute('y2', topCenterY - stemLen);
+        rotationHandle.setAttribute('cx', topCenterX);
+        rotationHandle.setAttribute('cy', topCenterY - stemLen);
+
+        selectionOrigin.setAttribute('cx', xPx);
+        selectionOrigin.setAttribute('cy', yPx);
+        selectionLayer.style.display = '';
+      }
+
+      function syncUnitLabels() {
+        const unit = isInchesUnit() ? 'in' : 'ft';
+        labelX.textContent = `X (${unit})`;
+        labelY.textContent = `Y (${unit})`;
+        labelWidth.textContent = `Width (${unit})`;
+        labelHeight.textContent = `Height (${unit})`;
+      }
+
+      function syncInspector() {
+        syncUnitLabels();
+        const icon = getSelectedIcon();
+        if (icon) {
+          inspectorTitle.textContent = 'Selected Icon Inspector';
+          selectionBadge.textContent = icon.id;
+          selectionBadge.className = 'badge text-bg-info';
+          inputX.value = ftToDisplay(icon.xFt);
+          inputY.value = ftToDisplay(icon.yFt);
+          inputWidth.value = ftToDisplay(icon.widthFt);
+          inputHeight.value = ftToDisplay(icon.heightFt);
+          selectAspect.value = icon.preserveAspectRatio;
+          inputTitle.value = icon.title;
+          inputAngle.value = normalizeAngleDeg(icon.angleDeg);
+          switchCenterOrigin.checked = icon.centerOrigin;
+          btnRotateSelected.disabled = false;
+          btnDeleteSelected.disabled = false;
+          btnClearSelection.disabled = false;
+        } else {
+          inspectorTitle.textContent = 'New Icon Defaults';
+          selectionBadge.textContent = 'None selected';
+          selectionBadge.className = 'badge text-bg-secondary';
+          inputAngle.value = applyAnglePolicy(Number(inputAngle.value) || 0, false);
+          btnRotateSelected.disabled = true;
+          btnDeleteSelected.disabled = true;
+          btnClearSelection.disabled = true;
+        }
+      }
+
+      function selectIcon(id) {
+        selectedId = id;
+        syncInspector();
+        updateSelectionOverlay();
+      }
+
+      function deleteSelectedIcon() {
+        const idx = icons.findIndex((item) => item.id === selectedId);
+        if (idx === -1) return;
+        const [removed] = icons.splice(idx, 1);
+        removed.el.remove();
+        if (removed.labelEl) removed.labelEl.remove();
+        selectedId = null;
+        syncInspector();
+        updateSelectionOverlay();
+        showStatus(`Deleted ${removed.id}.`, 'secondary');
+      }
+
+      // Map config change handler
+      function onMapConfigChange() {
+        mapConfig.widthFt = Math.max(4, Math.min(2000, parseFloat(inputMapWidthFt.value) || 600));
+        mapConfig.heightFt = Math.max(4, Math.min(2000, parseFloat(inputMapHeightFt.value) || 400));
+        mapConfig.gridStepFt = Math.max(1, Math.min(200, parseFloat(inputGridStepFt.value) || 4));
+        const pxPerFt = Math.max(2, Math.min(60, parseFloat(inputPxPerFt.value) || 10));
+        mapConfig.pxPerFt = pxPerFt;
+        rangePxPerFt.value = pxPerFt;
+        applyMapConfig();
+      }
+
+      inputMapWidthFt.addEventListener('input', onMapConfigChange);
+      inputMapHeightFt.addEventListener('input', onMapConfigChange);
+      inputGridStepFt.addEventListener('input', onMapConfigChange);
+      inputPxPerFt.addEventListener('input', onMapConfigChange);
+      rangePxPerFt.addEventListener('input', () => {
+        inputPxPerFt.value = rangePxPerFt.value;
+        onMapConfigChange();
+      });
+
+      if (rangeOverlayOpacity && bgOverlayImage) {
+        rangeOverlayOpacity.addEventListener('input', () => {
+          bgOverlayImage.setAttribute('opacity', String(rangeOverlayOpacity.value));
+        });
+      }
+
+      if (bgOverlayImage) {
+        bgOverlayImage.addEventListener('error', () => {
+          // Fallback placeholder if the relative screenshot file is not served alongside this HTML file
+          bgOverlayImage.setAttribute(
+            'href',
+            'https://placehold.co/1200x800/1e293b/94a3b8?text=Upload+Map+Overlay+(Image+Button)'
+          );
+          showStatus(
+            'Overlay image "map.jpg" was not found relative to the page. Use the Image button to load it.',
+            'warning'
+          );
+        });
+      }
+
+      if (uploadMapImageInput && bgOverlayImage) {
+        uploadMapImageInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const objectUrl = URL.createObjectURL(file);
+          bgOverlayImage.setAttribute('href', objectUrl);
+          showStatus(`Loaded map overlay image: ${file.name}.`, 'success');
+          uploadMapImageInput.value = '';
+        });
+      }
+
+      // Inspector unit toggle (converts displayed numbers between ft and in)
+      unitFtRadio.addEventListener('change', syncInspector);
+      unitInRadio.addEventListener('change', syncInspector);
+
+      // Inspector live updates
+      function onInspectorChange(forceSnapAngle = false) {
+        const xFt = displayToFt(inputX.value);
+        const yFt = displayToFt(inputY.value);
+        const wFt = Math.max(0.25, Math.min(1000, displayToFt(inputWidth.value) || 4));
+        const hFt = Math.max(0.25, Math.min(1000, displayToFt(inputHeight.value) || 8));
+        const aspect = selectAspect.value;
+        const centerOrigin = switchCenterOrigin.checked;
+        const titleVal = inputTitle.value;
+        const angleVal = applyAnglePolicy(inputAngle.value, forceSnapAngle);
+
+        const icon = getSelectedIcon();
+        if (icon) {
+          icon.xFt = xFt;
+          icon.yFt = yFt;
+          icon.widthFt = wFt;
+          icon.heightFt = hFt;
+          icon.preserveAspectRatio = aspect;
+          icon.centerOrigin = centerOrigin;
+          icon.title = titleVal;
+          icon.angleDeg = angleVal;
+          renderIconGeometry(icon);
+          updateSelectionOverlay();
+        }
+      }
+
+      inputX.addEventListener('input', () => onInspectorChange(false));
+      inputY.addEventListener('input', () => onInspectorChange(false));
+      inputWidth.addEventListener('input', () => onInspectorChange(false));
+      inputHeight.addEventListener('input', () => onInspectorChange(false));
+      selectAspect.addEventListener('change', () => onInspectorChange(false));
+      inputTitle.addEventListener('input', () => onInspectorChange(false));
+      inputAngle.addEventListener('change', () => {
+        const snapped = applyAnglePolicy(inputAngle.value, false);
+        inputAngle.value = snapped;
+        onInspectorChange(false);
+      });
+      switchCenterOrigin.addEventListener('change', () => onInspectorChange(false));
+
+      switchSnap45.addEventListener('change', () => {
+        if (switchSnap45.checked) {
+          const icon = getSelectedIcon();
+          if (icon) {
+            icon.angleDeg = snapAngle45(icon.angleDeg);
+            inputAngle.value = icon.angleDeg;
+            renderIconGeometry(icon);
+            updateSelectionOverlay();
+          } else {
+            inputAngle.value = snapAngle45(inputAngle.value);
+          }
+          showStatus('45° angle snapping enabled.', 'info');
+        } else {
+          showStatus('45° angle snapping disabled (free angle).', 'secondary');
+        }
+      });
+
+      function stepSelectedAngle(deltaDeg) {
+        const icon = getSelectedIcon();
+        if (!icon) return;
+        const nextAngle = applyAnglePolicy(icon.angleDeg + deltaDeg, switchSnap45.checked);
+        icon.angleDeg = nextAngle;
+        inputAngle.value = nextAngle;
+        renderIconGeometry(icon);
+        updateSelectionOverlay();
+      }
+
+      btnRotateMinus45.addEventListener('click', () => stepSelectedAngle(-45));
+      btnRotatePlus45.addEventListener('click', () => stepSelectedAngle(45));
+      btnSnapSelected45.addEventListener('click', () => {
+        const icon = getSelectedIcon();
+        if (!icon) return;
+        icon.angleDeg = snapAngle45(icon.angleDeg);
+        inputAngle.value = icon.angleDeg;
+        renderIconGeometry(icon);
+        updateSelectionOverlay();
+        showStatus(`Snapped ${icon.id} to ${icon.angleDeg}°.`, 'info');
+      });
+      switchLabelPill.addEventListener('change', () => {
+        icons.forEach(renderIconGeometry);
+      });
+
+      btnRotateSelected.addEventListener('click', () => {
+        const icon = getSelectedIcon();
+        if (!icon) return;
+        const prevW = icon.widthFt;
+        icon.widthFt = icon.heightFt;
+        icon.heightFt = prevW;
+        renderIconGeometry(icon);
+        syncInspector();
+        updateSelectionOverlay();
+        showStatus(`Rotated ${icon.id} to ${icon.widthFt}×${icon.heightFt} ft.`, 'info');
+      });
+
+      btnDeleteSelected.addEventListener('click', deleteSelectedIcon);
+      btnClearSelection.addEventListener('click', () => selectIcon(null));
+
+      // Canvas Drag & Drop from palette
+      canvasStage.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        canvasStage.classList.add('drop-active');
+      });
+
+      canvasStage.addEventListener('dragleave', (e) => {
+        if (!canvasStage.contains(e.relatedTarget)) {
+          canvasStage.classList.remove('drop-active');
+        }
+      });
+
+      canvasStage.addEventListener('drop', (e) => {
+        e.preventDefault();
+        canvasStage.classList.remove('drop-active');
+        let tpl = activeDragTemplate;
+        const raw = e.dataTransfer.getData('text/plain');
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && parsed.id) tpl = parsed;
+          } catch (_) {
+            tpl = TEMPLATE_DEFS.find((t) => t.id === raw) || tpl;
+          }
+        }
+        if (!tpl) return;
+
+        const worldFt = clientToWorldFt(e.clientX, e.clientY);
+        const customTitle = inputTitle.value.trim();
+        const angleVal = applyAnglePolicy(inputAngle.value, false);
+        addIcon({
+          symbolId: tpl.id,
+          title: customTitle || `${tpl.label} #${nextIconSeq}`,
+          angleDeg: angleVal,
+          xFt: worldFt.x,
+          yFt: worldFt.y,
+          widthFt: Number(tpl.widthFt) || 4,
+          heightFt: Number(tpl.heightFt) || 8,
+          preserveAspectRatio: selectAspect.value,
+          centerOrigin: switchCenterOrigin.checked,
+          selectAfter: true,
+        });
+        showStatus(`Placed ${tpl.label} on the map.`, 'success');
+      });
+
+      // Pan when clicking empty SVG canvas
+      scene.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        selectIcon(null);
+        interaction = {
+          type: 'pan',
+          startX: e.clientX - viewState.x,
+          startY: e.clientY - viewState.y,
+        };
+      });
+
+      // On-canvas rotation handle drag
+      rotationHandle.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        const icon = getSelectedIcon();
+        if (!icon) return;
+        interaction = { type: 'rotate', id: icon.id };
+        rotationHandle.setPointerCapture(e.pointerId);
+      });
+
+      window.addEventListener('pointermove', (e) => {
+        const worldFt = clientToWorldFt(e.clientX, e.clientY);
+        coordsReadout.textContent = `Map: ${worldFt.x.toFixed(1)}, ${worldFt.y.toFixed(1)} ft`;
+
+        if (!interaction) return;
+        if (interaction.type === 'drag') {
+          const icon = icons.find((item) => item.id === interaction.id);
+          if (!icon) return;
+          icon.xFt = worldFt.x - interaction.offsetFtX;
+          icon.yFt = worldFt.y - interaction.offsetFtY;
+          renderIconGeometry(icon);
+          updateSelectionOverlay();
+          if (selectedId === icon.id) {
+            inputX.value = ftToDisplay(icon.xFt);
+            inputY.value = ftToDisplay(icon.yFt);
+          }
+        } else if (interaction.type === 'rotate') {
+          const icon = icons.find((item) => item.id === interaction.id);
+          if (!icon) return;
+          const originPxX = ftToPx(icon.xFt);
+          const originPxY = ftToPx(icon.yFt);
+          const worldPx = clientToWorldPx(e.clientX, e.clientY);
+          const rad = Math.atan2(worldPx.y - originPxY, worldPx.x - originPxX);
+          const deg = (rad * 180) / Math.PI + 90;
+          const nextAngle = applyAnglePolicy(deg, false);
+          icon.angleDeg = nextAngle;
+          renderIconGeometry(icon);
+          updateSelectionOverlay();
+          if (selectedId === icon.id) {
+            inputAngle.value = nextAngle;
+          }
+        } else if (interaction.type === 'pan') {
+          viewState.x = e.clientX - interaction.startX;
+          viewState.y = e.clientY - interaction.startY;
+          applyViewportTransform();
+        }
+      });
+
+      window.addEventListener('pointerup', () => {
+        if (interaction && interaction.type === 'drag') {
+          const icon = icons.find((item) => item.id === interaction.id);
+          if (icon) icon.el.classList.remove('dragging');
+        }
+        interaction = null;
+      });
+
+      // Cursor-centered zoom helper
+      function zoomAt(clientX, clientY, factor) {
+        const nextScale = Math.min(10, Math.max(0.2, viewState.scale * factor));
+        const rect = scene.getBoundingClientRect();
+        const px = clientX - rect.left;
+        const py = clientY - rect.top;
+        viewState.x = px - (px - viewState.x) * (nextScale / viewState.scale);
+        viewState.y = py - (py - viewState.y) * (nextScale / viewState.scale);
+        viewState.scale = nextScale;
+        applyViewportTransform();
+      }
+
+      scene.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+        zoomAt(e.clientX, e.clientY, factor);
+      }, { passive: false });
+
+      btnZoomIn.addEventListener('click', () => {
+        const r = scene.getBoundingClientRect();
+        zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.2);
+      });
+
+      btnZoomOut.addEventListener('click', () => {
+        const r = scene.getBoundingClientRect();
+        zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.2);
+      });
+
+      btnResetView.addEventListener('click', () => {
+        viewState = { x: 0, y: 0, scale: 1 };
+        applyViewportTransform();
+      });
+
+      // Keyboard delete shortcut
+      window.addEventListener('keydown', (e) => {
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+        if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+          e.preventDefault();
+          deleteSelectedIcon();
+        }
+      });
+      // Export JSON (canonical feet + angleDeg)
+      btnExportJson.addEventListener('click', () => {
+        const payload = {
+          version: 4,
+          unit: 'ft',
+          map: { ...mapConfig },
+          viewport: { ...viewState },
+          icons: icons.map(({ id, symbolId, title, angleDeg, xFt, yFt, widthFt, heightFt, preserveAspectRatio, centerOrigin }) => ({
+            id,
+            symbolId,
+            title,
+            angleDeg,
+            xFt,
+            yFt,
+            widthFt,
+            heightFt,
+            preserveAspectRatio,
+            centerOrigin,
+          })),
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'svg-scene-map-ft.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showStatus(`Exported ${icons.length} icons (${mapConfig.widthFt}×${mapConfig.heightFt} ft) to JSON.`, 'success');
+      });
+
+      // Import JSON
+      importJsonInput.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (!Array.isArray(data.icons)) {
+            throw new Error('Invalid scene JSON: missing icons array.');
+          }
+
+          if (data.map) {
+            mapConfig.widthFt = Number(data.map.widthFt) || mapConfig.widthFt;
+            mapConfig.heightFt = Number(data.map.heightFt) || mapConfig.heightFt;
+            mapConfig.gridStepFt = Number(data.map.gridStepFt) || mapConfig.gridStepFt;
+            mapConfig.pxPerFt = Number(data.map.pxPerFt) || mapConfig.pxPerFt;
+            inputMapWidthFt.value = mapConfig.widthFt;
+            inputMapHeightFt.value = mapConfig.heightFt;
+            inputGridStepFt.value = mapConfig.gridStepFt;
+            inputPxPerFt.value = mapConfig.pxPerFt;
+            rangePxPerFt.value = mapConfig.pxPerFt;
+          }
+
+          iconsLayer.innerHTML = '';
+          labelsLayer.innerHTML = '';
+          icons = [];
+          selectIcon(null);
+
+          if (data.viewport) {
+            viewState = {
+              x: Number(data.viewport.x) || 0,
+              y: Number(data.viewport.y) || 0,
+              scale: Number(data.viewport.scale) || 1,
+            };
+            applyViewportTransform();
+          }
+
+          applyMapConfig();
+          data.icons.forEach((item) => addIcon(item));
+          showStatus(`Imported ${icons.length} icons from ${file.name}.`, 'success');
+        } catch (err) {
+          showStatus(`Import failed: ${err.message}`, 'danger');
+        } finally {
+          importJsonInput.value = '';
+        }
+      });
+
+      // Initialize map, palette, and starter icons in feet
+      buildPalette();
+      applyMapConfig();
+      addIcon({ symbolId: 'tpl-4x8', title: 'Bay 4×8', xFt: 20.5, yFt: 28.5, widthFt: 4, heightFt: 8, preserveAspectRatio: 'none', centerOrigin: true });
+      addIcon({ symbolId: 'tpl-4x10', title: 'Rack 4×10', xFt: 72.5, yFt: 29, widthFt: 4, heightFt: 10, preserveAspectRatio: 'none', centerOrigin: true });
+      addIcon({ symbolId: 'tpl-2x48', title: 'Rail 2×48', xFt: 32, yFt: 40, widthFt: 2, heightFt: 48, preserveAspectRatio: 'none', centerOrigin: true });
+      addIcon({ symbolId: 'tpl-48x2', title: 'Line 48×2', xFt: 64, yFt: 56, widthFt: 48, heightFt: 2, preserveAspectRatio: 'none', centerOrigin: true });
+      applyViewportTransform();
+      syncInspector();
+    })();
+  </script>
+</body>
+</html>
